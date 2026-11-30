@@ -83,6 +83,7 @@ code{background:#ececf2;padding:1px 5px;word-break:break-all}
   <p class="note">Click any image to compare it with the original. When they look right, sign once in Phantom (a message, not a transaction, so it costs nothing) and the images and metadata are stored permanently on tenseiexe.com.</p>
   <button id="save" class="alt" disabled>Sign in &amp; save all to the site</button>
   <button id="backup" disabled>Download originals backup</button>
+  <button id="origZip" disabled>Download original images</button>
   <div id="saveMsg"></div>
 </section>
 
@@ -181,6 +182,7 @@ function refreshButtons(c){
   $("#save").disabled=TOKEN?!savable:false;
   $("#save").textContent=TOKEN?"Save "+savable+" to the site":savable?"Sign in & save "+savable+" to the site":"Sign in (loads saved originals for Undo)";
   $("#backup").disabled=!Object.keys(ORIG).length&&!ITEMS.length;
+  $("#origZip").disabled=zipBusy||!ITEMS.some(function(it){return origUri(it)});
   var todo=ITEMS.filter(function(it){return it.saved&&it.state!=="on"});
   $("#test").disabled=!todo.length;
   $("#rest").disabled=!(c.on>=1&&todo.length);
@@ -327,6 +329,54 @@ $("#save").onclick=async function(){
     log("Saved "+(todo.length-fails)+" of "+todo.length+".");
   }catch(e){msg("#saveMsg","err",esc(e.message||e))}
   draw();
+};
+/* ---------- original images, zipped in the browser (no compression: PNGs are already compressed) ---------- */
+var CRC=(function(){var t=new Uint32Array(256);for(var n=0;n<256;n++){var c=n;for(var k=0;k<8;k++)c=c&1?0xedb88320^(c>>>1):c>>>1;t[n]=c>>>0}return t})();
+function crc32(u){var c=0xffffffff;for(var i=0;i<u.length;i++)c=CRC[(c^u[i])&255]^(c>>>8);return (c^0xffffffff)>>>0}
+function makeZip(files){
+  var parts=[],cen=[],off=0,enc=new TextEncoder();
+  files.forEach(function(f){
+    var nm=enc.encode(f.name),crc=crc32(f.data),h=new DataView(new ArrayBuffer(30));
+    h.setUint32(0,0x04034b50,true);h.setUint16(4,20,true);h.setUint16(6,0x0800,true);h.setUint32(14,crc,true);h.setUint32(18,f.data.length,true);h.setUint32(22,f.data.length,true);h.setUint16(26,nm.length,true);
+    parts.push(h.buffer,nm,f.data);
+    var c=new DataView(new ArrayBuffer(46));
+    c.setUint32(0,0x02014b50,true);c.setUint16(4,20,true);c.setUint16(6,20,true);c.setUint16(8,0x0800,true);c.setUint32(16,crc,true);c.setUint32(20,f.data.length,true);c.setUint32(24,f.data.length,true);c.setUint16(28,nm.length,true);c.setUint32(42,off,true);
+    cen.push(c.buffer,nm);off+=30+nm.length+f.data.length;
+  });
+  var size=cen.reduce(function(s,x){return s+(x.byteLength||x.length)},0),e=new DataView(new ArrayBuffer(22));
+  e.setUint32(0,0x06054b50,true);e.setUint16(8,files.length,true);e.setUint16(10,files.length,true);e.setUint32(12,size,true);e.setUint32(16,off,true);
+  return new Blob(parts.concat(cen,[e.buffer]),{type:"application/zip"});
+}
+function safeName(s){return String(s||"nft").replace(/[\\/:*?"<>|\u0000-\u001f]/g,"_").trim().slice(0,80)}
+var zipBusy=false;
+$("#origZip").onclick=async function(){
+  var list=ITEMS.filter(function(it){return origUri(it)});if(!list.length)return;
+  var PER=15,parts=Math.ceil(list.length/PER),done=0,fails=[];
+  zipBusy=true;refreshButtons();
+  try{
+    for(var p=0;p<parts;p++){
+      var chunk=list.slice(p*PER,(p+1)*PER),files=[],next=0;
+      async function worker(){while(next<chunk.length){var it=chunk[next++];
+        try{
+          var meta=it.origMeta||await getJson(origUri(it));it.origMeta=meta;
+          var im=it.origImg||meta.image||(meta.properties&&meta.properties.files&&meta.properties.files[0]&&meta.properties.files[0].uri);
+          var r=await fetch("/api/stolen/src?u="+encodeURIComponent(im));if(!r.ok)throw new Error("image "+r.status);
+          var ct=r.headers.get("content-type")||"",ext=/jpe?g/.test(ct)?"jpg":/webp/.test(ct)?"webp":/gif/.test(ct)?"gif":"png";
+          var base=safeName(it.name)+" - "+it.mint.slice(0,8);
+          files.push({name:base+"."+ext,data:new Uint8Array(await r.arrayBuffer())});
+          files.push({name:"metadata/"+base+".json",data:new TextEncoder().encode(JSON.stringify(meta,null,2))});
+        }catch(e){fails.push(it.name+": "+(e.message||e))}
+        done++;msg("#saveMsg","warn","Downloading original images… "+done+" of "+list.length)}}
+      await Promise.all([worker(),worker(),worker()]);
+      files.sort(function(a,b){return a.name.localeCompare(b.name,undefined,{numeric:true})});
+      var a=document.createElement("a");a.href=URL.createObjectURL(makeZip(files));
+      a.download="tensei-stolen-originals"+(parts>1?"-part"+(p+1)+"-of-"+parts:"")+".zip";document.body.appendChild(a);a.click();a.remove();
+      await sleep(1500);
+    }
+    msg("#saveMsg",fails.length?"err":"ok","Original images downloaded: "+(list.length-fails.length)+" of "+list.length+(parts>1?" in "+parts+" zip files":"")+"."+(fails.length?"<br>Missing: "+fails.map(esc).join("<br>"):""));
+    fails.forEach(function(f){log("Original not downloaded: "+f)});
+  }catch(e){msg("#saveMsg","err",esc(e.message||e))}
+  zipBusy=false;refreshButtons();
 };
 $("#backup").onclick=function(){
   var out={collection:$("#col").value.trim(),drainer:$("#drainer").value.trim(),savedAt:new Date().toISOString(),items:ITEMS.map(function(it){return {mint:it.mint,name:it.name,originalUri:(ORIG[it.mint]&&ORIG[it.mint].uri)||origUri(it),currentUri:it.uri}})};
