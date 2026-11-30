@@ -1,0 +1,404 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex,nofollow,noarchive">
+<title>TENSEI.EXE Stolen Marker</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Anton&display=block" rel="stylesheet">
+<style>
+:root{--ink:#14081f;--pink:#ff6de0;--purple:#c66eff;--mint:#6effdb;--yellow:#ffe76e;--bg:#e6e7ec;--white:#fffaf0;--red:#d7141a}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 system-ui,Segoe UI,Arial,sans-serif}
+header{background:var(--ink);color:var(--white);padding:14px 22px;display:flex;align-items:center;gap:14px;flex-wrap:wrap;border-bottom:4px solid var(--red)}
+header b{font-size:1.2rem;letter-spacing:.1em}header b i{font-style:normal;background:var(--pink);color:var(--ink);padding:0 6px;margin-left:2px}
+header span{opacity:.7;font-size:.85rem;letter-spacing:.14em;text-transform:uppercase}
+main{max-width:1200px;margin:0 auto;padding:22px 16px}
+.card{background:var(--white);border:3px solid var(--ink);box-shadow:6px 6px 0 var(--purple);padding:18px;margin-bottom:22px}
+h2{margin:0 0 12px;font-size:1rem;letter-spacing:.14em;text-transform:uppercase}
+label{display:block;font-size:.75rem;letter-spacing:.12em;text-transform:uppercase;margin:10px 0 4px;font-weight:700}
+input,textarea{width:100%;padding:10px;border:2px solid var(--ink);background:#fff;font:inherit;color:var(--ink)}
+textarea{min-height:64px;resize:vertical}
+button{border:0;background:var(--ink);color:var(--yellow);padding:11px 16px;font:700 .85rem system-ui;letter-spacing:.12em;text-transform:uppercase;cursor:pointer;margin:4px 6px 4px 0}
+button:hover:not(:disabled){background:var(--pink);color:var(--ink)}
+button:disabled{opacity:.4;cursor:not-allowed}
+button.red{background:var(--red);color:#fff}button.alt{background:var(--mint);color:var(--ink)}
+.row{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:14px;align-items:end}
+.stats{display:flex;flex-wrap:wrap;gap:10px;margin-top:8px}
+.stat{background:var(--ink);color:var(--white);padding:8px 12px}.stat b{color:var(--mint);font-size:1.1rem;margin-right:6px}
+.bar{height:10px;background:#d4d5dc;margin-top:12px}.bar i{display:block;height:100%;width:0;background:var(--red);transition:width .3s}
+.note{font-size:.85rem;opacity:.8}.warn{background:var(--yellow);padding:8px 10px;margin:8px 0;font-size:.9rem}.err{background:var(--pink);padding:8px 10px;margin:8px 0}.ok{background:var(--mint);padding:8px 10px;margin:8px 0}
+.hide{display:none!important}
+code{background:#ececf2;padding:1px 5px;word-break:break-all}
+#log{font:12px/1.5 ui-monospace,Menlo,monospace;background:#0f0818;color:#d9d2e9;padding:10px;max-height:220px;overflow:auto;white-space:pre-wrap;margin-top:10px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:12px;margin-top:12px}
+.nft{background:#fff;border:2px solid var(--ink);font-size:.78rem}
+.nft .im{aspect-ratio:1;background:#2a2234 center/cover no-repeat;cursor:zoom-in;position:relative}
+.nft .im img{width:100%;height:100%;object-fit:cover;display:block}
+.nft .im .spin{position:absolute;inset:0;display:grid;place-items:center;color:#fff;font-size:.75rem;letter-spacing:.1em}
+.nft .t{padding:6px 8px}.nft .t b{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tag{display:inline-block;padding:1px 6px;margin-top:4px;font-weight:700;font-size:.7rem;letter-spacing:.08em;text-transform:uppercase;background:#ddd}
+.tag.up{background:var(--yellow)}.tag.on{background:var(--red);color:#fff}.tag.undone{background:var(--mint)}.tag.bad{background:var(--pink)}
+.nft .a{display:flex;gap:4px;padding:0 8px 8px}.nft .a button{padding:5px 8px;font-size:.66rem;margin:0}
+#zoom{position:fixed;inset:0;background:rgba(10,4,16,.9);display:grid;place-items:center;z-index:9;cursor:zoom-out;padding:16px}
+#zoom div{display:flex;gap:12px;max-width:100%;max-height:100%}
+#zoom img{max-width:min(46vw,640px);max-height:86vh;object-fit:contain;background:#222}
+#zoom p{color:#fff;text-align:center;margin:6px 0 0;font-size:.8rem}
+@media (max-width:640px){#zoom div{flex-direction:column}#zoom img{max-width:92vw;max-height:42vh}}
+</style>
+</head>
+<body>
+<header><b>TENSEI<i>.EXE</i></b><span>Stolen marker · update authority only</span></header>
+<main>
+
+<section class="card" id="s1">
+  <h2>1 · Connect the update authority wallet</h2>
+  <p class="note">This page only works when Phantom is connected as <code id="uaShow"></code>. Nothing changes on chain until you press an "Update" button and approve it in Phantom.</p>
+  <div class="row">
+    <div><label for="key">Helius API key</label><input id="key" type="password" autocomplete="off" placeholder="paste key, kept only in this tab"></div>
+    <div><button id="connect">Connect Phantom</button></div>
+  </div>
+  <div id="who"></div>
+</section>
+
+<section class="card hide" id="s2">
+  <h2>2 · Find the stolen NFTs</h2>
+  <div class="row">
+    <div><label for="drainer">Drainer wallet</label><input id="drainer" value="CYbiUeSaw4HE98CjGpsUASqWYEHM8qDipWZLjLE7CjLi"></div>
+    <div><label for="col">Collection</label><input id="col" value="7bMrtPKbuXM1mg62bwxm4qePh7vESVuJeUWSjdV5Sb5h"></div>
+    <div><button id="find">Find them</button></div>
+  </div>
+  <label for="warnText">Line added to the top of the description</label>
+  <textarea id="warnText">⚠️ STOLEN — this NFT was stolen from the TenseiEXE creator's wallet. Do not buy.</textarea>
+  <label for="stripText">Text on the black strip of the image</label>
+  <input id="stripText" value="Stolen from the TenseiEXE creator — do not buy">
+  <p class="note">Names stay unchanged. Only the metadata link changes, pointing at a STOLEN copy stored on tenseiexe.com.</p>
+  <div class="stats" id="stats"></div>
+  <div class="bar"><i id="bar"></i></div>
+</section>
+
+<section class="card hide" id="s3">
+  <h2>3 · Check the previews, then save them to the site</h2>
+  <p class="note">Click any image to compare it with the original. When they look right, sign once in Phantom (a message, not a transaction, so it costs nothing) and the images and metadata are stored permanently on tenseiexe.com.</p>
+  <button id="save" class="alt" disabled>Sign in &amp; save all to the site</button>
+  <button id="backup" disabled>Download originals backup</button>
+  <div id="saveMsg"></div>
+</section>
+
+<section class="card hide" id="s4">
+  <h2>4 · Update on chain</h2>
+  <p class="note">First update one NFT and check it in a wallet or marketplace. Then update the rest (all in one Phantom approval). Undo puts back the original link for any NFT.</p>
+  <button id="test" class="red" disabled>Update 1 NFT (test)</button>
+  <button id="rest" class="red" disabled>Update the rest</button>
+  <button id="undoAll" disabled>Undo all</button>
+  <button id="recheck">Re-check on chain</button>
+  <div id="chainMsg"></div>
+</section>
+
+<section class="card hide" id="sGrid">
+  <h2>NFTs</h2>
+  <div class="grid" id="grid"></div>
+  <div id="log"></div>
+</section>
+
+</main>
+<div id="zoom" class="hide"></div>
+<script>
+"use strict";
+var UA="6BQTJ2TethEEb22Vd8EFZyzYsBTo2amNzDjdJgn9pgr1",CORE="CoREENxT6tW1HoK8ypY1SxRMZTcVPm7R94rH4PZNhX7d";
+var $=function(s){return document.querySelector(s)},KEY="",WALLET="",TOKEN="",T=null;
+var ITEMS=[],ORIG={},LAST_UPLOAD=0;
+$("#uaShow").textContent=UA;
+function esc(s){return String(s==null?"":s).replace(/[&<>"]/g,function(c){return{"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]})}
+function log(s){var l=$("#log");l.textContent+=new Date().toLocaleTimeString()+"  "+s+"\n";l.scrollTop=l.scrollHeight}
+function msg(sel,cls,html){$(sel).innerHTML=html?'<div class="'+cls+'">'+html+'</div>':""}
+function sleep(ms){return new Promise(function(r){setTimeout(r,ms)})}
+function ours(mint){return location.origin+"/api/stolen/"+mint+".json"}
+function oursImg(mint){return location.origin+"/api/stolen/"+mint+".png"}
+function rpcUrl(){return "https://mainnet.helius-rpc.com/?api-key="+encodeURIComponent(KEY)}
+
+/* ---------- base58 ---------- */
+var B58="123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
+function b58enc(bytes){var n=0n;for(var i=0;i<bytes.length;i++)n=n*256n+BigInt(bytes[i]);var s="";while(n>0n){s=B58[Number(n%58n)]+s;n/=58n}for(var j=0;j<bytes.length&&bytes[j]===0;j++)s="1"+s;return s}
+function b58dec(s){var n=0n;for(var i=0;i<s.length;i++){var k=B58.indexOf(s[i]);if(k<0)throw new Error("bad address");n=n*58n+BigInt(k)}var o=[];while(n>0n){o.unshift(Number(n&255n));n>>=8n}for(var j=0;j<s.length&&s[j]==="1";j++)o.unshift(0);return new Uint8Array(o)}
+
+/* ---------- RPC ---------- */
+async function rpc(method,params){
+  for(var i=0;;i++){
+    var r=null;try{r=await fetch(rpcUrl(),{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({jsonrpc:"2.0",id:1,method:method,params:params})})}catch(e){if(i>=8)throw e}
+    if(r&&r.ok){var j=await r.json();if(j.error)throw new Error(j.error.message||JSON.stringify(j.error));return j.result}
+    if(r&&r.status!==429&&r.status<500||i>=8)throw new Error("RPC "+(r?r.status:"network")+" on "+method+(r&&r.status===401?" (check the Helius key)":""));
+    await sleep(800*Math.pow(1.6,i)+Math.random()*400);
+  }
+}
+/* Metaplex Core AssetV1: key(1) owner(32) updateAuthority(1 [+32]) name(u32+bytes) uri(u32+bytes) ... */
+function parseAsset(b64){
+  var d=Uint8Array.from(atob(b64),function(c){return c.charCodeAt(0)}),o=1;
+  var owner=b58enc(d.slice(o,o+32));o+=32;
+  var tag=d[o];o+=1;var ua="";if(tag===1||tag===2){ua=b58enc(d.slice(o,o+32));o+=32}
+  var dv=new DataView(d.buffer),td=new TextDecoder();
+  var nl=dv.getUint32(o,true);o+=4;var name=td.decode(d.slice(o,o+nl));o+=nl;
+  var ul=dv.getUint32(o,true);o+=4;var uri=td.decode(d.slice(o,o+ul));
+  return {key:d[0],owner:owner,uaTag:tag,ua:ua,name:name,uri:uri};
+}
+
+/* ---------- step 1: connect ---------- */
+function loadChain(){
+  if(window.TenseiChain)return Promise.resolve(window.TenseiChain);
+  return new Promise(function(res,rej){var sc=document.createElement("script");sc.src="admin-chain.js?v=11";sc.onload=function(){res(window.TenseiChain)};sc.onerror=function(){rej(new Error("Could not load the wallet code"))};document.head.appendChild(sc)});
+}
+$("#connect").onclick=async function(){
+  KEY=$("#key").value.trim();if(!KEY){msg("#who","err","Paste your Helius key first.");return}
+  try{
+    T=await loadChain();
+    if(!T.hasWallet()){msg("#who","err","No Phantom wallet found in this browser.");return}
+    WALLET=await T.connect();
+  }catch(e){msg("#who","err","Could not connect: "+esc(e.message||e));return}
+  if(WALLET!==UA){msg("#who","err","Connected as <code>"+esc(WALLET)+"</code>. That is not the update authority. Switch Phantom to <code>"+UA+"</code> and connect again.");["#s2","#s3","#s4","#sGrid"].forEach(function(s){$(s).classList.add("hide")});return}
+  msg("#who","ok","Connected as the update authority.");
+  $("#s2").classList.remove("hide");
+};
+
+/* ---------- step 2: find + render ---------- */
+function stats(){
+  var c={all:ITEMS.length,rendered:0,saved:0,on:0,undone:0,bad:0};
+  ITEMS.forEach(function(it){if(it.blob)c.rendered++;if(it.saved)c.saved++;if(it.state==="on")c.on++;if(it.state==="undone")c.undone++;if(it.error)c.bad++});
+  $("#stats").innerHTML='<div class="stat"><b>'+c.all+'</b>found</div><div class="stat"><b>'+c.rendered+'</b>previews</div><div class="stat"><b>'+c.saved+'</b>saved to site</div><div class="stat"><b>'+c.on+'</b>marked on chain</div>'+(c.undone?'<div class="stat"><b>'+c.undone+'</b>undone</div>':"")+(c.bad?'<div class="stat"><b>'+c.bad+'</b>problems</div>':"");
+  return c;
+}
+function card(it){
+  var tag=it.error?'<span class="tag bad">problem</span>':it.state==="on"?'<span class="tag on">marked stolen</span>':it.state==="undone"?'<span class="tag undone">original restored</span>':it.saved?'<span class="tag up">saved, not on chain</span>':'<span class="tag">not marked</span>';
+  var img=it.preview?'<img src="'+it.preview+'" alt="">':'<div class="spin">'+(it.error?"":"rendering…")+'</div>';
+  var canUndo=it.state==="on"&&ORIG[it.mint];
+  return '<div class="nft" data-m="'+it.mint+'"><div class="im" data-z="'+it.mint+'">'+img+'</div><div class="t"><b title="'+esc(it.name)+'">'+esc(it.name)+'</b><code style="font-size:.66rem">'+it.mint.slice(0,6)+"…"+it.mint.slice(-4)+'</code><br>'+tag+(it.error?'<div class="note">'+esc(it.error)+'</div>':"")+'</div>'+
+    '<div class="a">'+(canUndo?'<button data-undo="'+it.mint+'">Undo</button>':"")+(it.state!=="on"&&it.saved?'<button class="red" data-mark="'+it.mint+'">Update</button>':"")+'<button data-open="'+it.mint+'" title="Open in explorer">↗</button></div></div>';
+}
+function draw(){$("#grid").innerHTML=ITEMS.map(card).join("");var c=stats();refreshButtons(c)}
+function refreshButtons(c){
+  c=c||stats();
+  var savable=ITEMS.filter(function(it){return it.blob&&!it.saved&&it.state!=="on"}).length;
+  $("#save").disabled=TOKEN?!savable:false;
+  $("#save").textContent=TOKEN?"Save "+savable+" to the site":savable?"Sign in & save "+savable+" to the site":"Sign in (loads saved originals for Undo)";
+  $("#backup").disabled=!Object.keys(ORIG).length&&!ITEMS.length;
+  var todo=ITEMS.filter(function(it){return it.saved&&it.state!=="on"});
+  $("#test").disabled=!todo.length;
+  $("#rest").disabled=!(c.on>=1&&todo.length);
+  $("#rest").textContent="Update the rest ("+todo.length+")";
+  $("#undoAll").disabled=!ITEMS.some(function(it){return it.state==="on"&&ORIG[it.mint]});
+  if(c.saved||c.on)$("#s4").classList.remove("hide");
+}
+$("#grid").onclick=function(e){
+  var t=e.target.closest("[data-z],[data-undo],[data-mark],[data-open]");if(!t)return;
+  if(t.dataset.open){window.open("https://core.metaplex.com/explorer/"+t.dataset.open,"_blank","noopener");return}
+  if(t.dataset.undo){undo([t.dataset.undo]);return}
+  if(t.dataset.mark){mark([t.dataset.mark]);return}
+  var it=ITEMS.find(function(x){return x.mint===t.dataset.z});if(!it||!it.preview)return;
+  $("#zoom").innerHTML='<div><span><img src="'+esc(it.origImgShow||"")+'"><p>Original</p></span><span><img src="'+it.preview+'"><p>STOLEN version</p></span></div>';
+  $("#zoom").classList.remove("hide");
+};
+$("#zoom").onclick=function(){this.classList.add("hide");this.innerHTML=""};
+
+$("#find").onclick=async function(){
+  var drainer=$("#drainer").value.trim(),col=$("#col").value.trim();
+  try{b58dec(drainer);b58dec(col)}catch(e){msg("#stats","err","Check the wallet and collection addresses.");return}
+  this.disabled=true;$("#sGrid").classList.remove("hide");log("Looking for Core assets owned by "+drainer+" in collection "+col+" …");
+  try{
+    var colBytes=b58dec(col),f=new Uint8Array(33);f[0]=2;f.set(colBytes,1);
+    var res=await rpc("getProgramAccounts",[CORE,{encoding:"base64",filters:[{memcmp:{offset:0,bytes:b58enc([1])}},{memcmp:{offset:1,bytes:drainer}},{memcmp:{offset:33,bytes:b58enc(f)}}]}]);
+    var list=(res||[]).map(function(a){var p=parseAsset(a.account.data[0]);return {mint:a.pubkey,name:p.name,uri:p.uri,owner:p.owner}});
+    list.sort(function(a,b){return a.name.localeCompare(b.name,undefined,{numeric:true})});
+    var prev={};ITEMS.forEach(function(it){prev[it.mint]=it});
+    ITEMS=list.map(function(x){var o=prev[x.mint]||{};return Object.assign({},o,x,{state:x.uri===ours(x.mint)?"on":(ORIG[x.mint]&&ORIG[x.mint].undone?"undone":"")})});
+    log("Found "+ITEMS.length+".");
+    draw();
+    $("#s3").classList.remove("hide");
+    await renderAll();
+  }catch(e){log("Error: "+(e.message||e));msg("#stats","err","Could not load: "+esc(e.message||e))}
+  this.disabled=false;
+};
+
+/* the original (unmarked) metadata link: the current one, unless it already points at our STOLEN copy */
+function origUri(it){if(it.uri!==ours(it.mint))return it.uri;return ORIG[it.mint]?ORIG[it.mint].uri:""}
+async function getJson(u){var r=await fetch("/api/stolen/src?u="+encodeURIComponent(u));if(!r.ok)throw new Error("metadata "+r.status+" "+(await r.text()).slice(0,120));return r.json()}
+async function renderOne(it){
+  var ou=origUri(it);
+  if(!ou){it.error="Already marked, and the original link is not known yet (sign in to load saved originals).";return}
+  var meta=await getJson(ou);
+  var im=meta.image||(meta.properties&&meta.properties.files&&meta.properties.files[0]&&meta.properties.files[0].uri);
+  if(!im)throw new Error("no image in metadata");
+  var r=await fetch("/api/stolen/src?u="+encodeURIComponent(im));if(!r.ok)throw new Error("image "+r.status);
+  var bmp=await createImageBitmap(await r.blob());
+  var blob=await stolenImage(bmp,$("#stripText").value.trim());bmp.close&&bmp.close();
+  it.origMeta=meta;it.origImg=im;it.origImgShow="/api/stolen/src?u="+encodeURIComponent(im);it.blob=blob;
+  if(it.preview)URL.revokeObjectURL(it.preview);it.preview=URL.createObjectURL(blob);it.error="";
+}
+async function renderAll(){
+  await document.fonts.load('100px "Anton"').catch(function(){});
+  var todo=ITEMS.filter(function(it){return !it.blob}),done=0,next=0;
+  async function worker(){while(next<todo.length){var it=todo[next++];
+    try{await renderOne(it)}catch(e){it.error=String(e.message||e);log(it.name+": "+it.error)}
+    done++;$("#bar").style.width=(100*done/todo.length)+"%";
+    var el=document.querySelector('.nft[data-m="'+it.mint+'"]');if(el)el.outerHTML=card(it);stats();refreshButtons()}}
+  await Promise.all([worker(),worker(),worker()]);
+  log("Previews ready: "+ITEMS.filter(function(it){return it.blob}).length+" of "+ITEMS.length+".");
+}
+
+/* ---------- the STOLEN image: 1000px wide, 35% dark tint, rotated red banner with white lines, black strip ---------- */
+function stolenImage(bmp,strip){
+  var W=1000,H=Math.round(W*bmp.height/bmp.width),c=document.createElement("canvas");c.width=W;c.height=H;
+  var x=c.getContext("2d");x.imageSmoothingQuality="high";
+  x.drawImage(bmp,0,0,W,H);
+  x.fillStyle="rgba(0,0,0,0.35)";x.fillRect(0,0,W,H);
+  var sh=Math.round(W*0.075),cy=(H-sh)/2;
+  x.save();x.translate(W/2,cy);x.rotate(-20*Math.PI/180);
+  var L=Math.hypot(W,H)*1.2,bh=W*0.2;
+  x.shadowColor="rgba(0,0,0,0.45)";x.shadowBlur=W*0.03;
+  x.fillStyle="#d7141a";x.fillRect(-L/2,-bh/2,L,bh);x.shadowColor="transparent";
+  x.fillStyle="#fff";var lt=W*0.008,ins=W*0.018;
+  x.fillRect(-L/2,-bh/2+ins,L,lt);x.fillRect(-L/2,bh/2-ins-lt,L,lt);
+  x.font=Math.round(W*0.15)+'px "Anton", Impact, "Arial Black", sans-serif';
+  try{x.letterSpacing=Math.round(W*0.012)+"px"}catch(e){}
+  x.textAlign="center";x.textBaseline="middle";x.fillStyle="#fff";
+  x.fillText("STOLEN",0,W*0.006);
+  x.restore();
+  x.fillStyle="#000";x.fillRect(0,H-sh,W,sh);
+  var fs=Math.round(W*0.032);x.font="700 "+fs+"px system-ui, Segoe UI, Arial, sans-serif";
+  while(x.measureText(strip).width>W*0.92&&fs>12){fs--;x.font="700 "+fs+"px system-ui, Segoe UI, Arial, sans-serif"}
+  x.fillStyle="#fff";x.textAlign="center";x.textBaseline="middle";x.fillText(strip,W/2,H-sh/2);
+  return new Promise(function(res,rej){c.toBlob(function(b){b?res(b):rej(new Error("could not make the image"))},"image/png")});
+}
+function stolenMeta(it){
+  var m=JSON.parse(JSON.stringify(it.origMeta)),img=oursImg(it.mint),w=$("#warnText").value.trim();
+  m.description=w+(m.description?"\n\n"+m.description:"");
+  m.image=img;
+  if(m.properties&&Array.isArray(m.properties.files)){
+    var hit=false;m.properties.files=m.properties.files.map(function(f){if(f&&(f.uri===it.origImg||/^image\//.test(f.type||""))){hit=true;return {uri:img,type:"image/png"}}return f});
+    if(!hit)m.properties.files.unshift({uri:img,type:"image/png"});
+  }
+  return m;
+}
+
+/* ---------- step 3: sign in + save ---------- */
+async function api(path,opt){
+  opt=opt||{};opt.headers=Object.assign({},opt.headers||{},TOKEN?{authorization:"Bearer "+TOKEN}:{});
+  var r=await fetch(path,opt),j=null;try{j=await r.json()}catch(e){}
+  if(r.status===401&&TOKEN){TOKEN="";refreshButtons()}
+  if(!r.ok)throw new Error((j&&j.error)||("site returned "+r.status));
+  return j;
+}
+async function signIn(){
+  if(TOKEN)return;
+  var nonce=[].map.call(crypto.getRandomValues(new Uint8Array(16)),function(b){return b.toString(16).padStart(2,"0")}).join("");
+  var text="TenseiEXE stolen marker sign-in\nWallet: "+WALLET+"\nTime: "+Date.now()+"\nNonce: "+nonce;
+  var s=await T.provider.signMessage(new TextEncoder().encode(text),"utf8");
+  var sig=s&&s.signature?s.signature:s;
+  var b64=btoa(String.fromCharCode.apply(null,new Uint8Array(sig)));
+  var j=await api("/api/stolen/login",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({pubkey:WALLET,message:text,signature:b64})});
+  TOKEN=j.token;log("Signed in (session lasts "+j.hours+" hours).");
+  await loadOrig();
+}
+async function loadOrig(){
+  var j=await api("/api/stolen/list");ORIG=j.items||{};
+  ITEMS.forEach(function(it){if(it.state!=="on")it.state=ORIG[it.mint]&&ORIG[it.mint].undone?"undone":"";if(ORIG[it.mint]&&it.error&&/original link is not known/.test(it.error)){it.error=""}});
+  log("Saved originals on the site: "+Object.keys(ORIG).length+".");
+  var miss=ITEMS.filter(function(it){return !it.blob&&!it.error});
+  draw();if(miss.length||ITEMS.some(function(it){return !it.blob}))await renderAll();
+}
+$("#save").onclick=async function(){
+  var btn=this;btn.disabled=true;
+  try{
+    await signIn();draw();
+    var todo=ITEMS.filter(function(it){return it.blob&&!it.saved&&it.state!=="on"}),done=0,next=0,fails=0;
+    if(!todo.length){msg("#saveMsg","ok","Signed in. Saved originals are loaded, so Undo is available.");btn.disabled=false;draw();return}
+    msg("#saveMsg","warn","Saving "+todo.length+" images and metadata files…");
+    async function worker(){while(next<todo.length){var it=todo[next++];
+      try{
+        var ou=origUri(it);if(!ou)throw new Error("original link unknown");
+        await api("/api/stolen/img/"+it.mint,{method:"PUT",headers:{"content-type":"image/png"},body:it.blob});
+        var r=await api("/api/stolen/meta/"+it.mint,{method:"PUT",headers:{"content-type":"application/json"},body:JSON.stringify({metadata:stolenMeta(it),orig:{name:it.name,uri:ou}})});
+        ORIG[it.mint]=r.orig;it.saved=true;it.error="";
+      }catch(e){fails++;it.error="save failed: "+(e.message||e);log(it.name+": "+it.error)}
+      done++;$("#bar").style.width=(100*done/todo.length)+"%";
+      var el=document.querySelector('.nft[data-m="'+it.mint+'"]');if(el)el.outerHTML=card(it);refreshButtons()}}
+    await Promise.all([worker(),worker(),worker()]);
+    LAST_UPLOAD=Date.now();
+    msg("#saveMsg",fails?"err":"ok","Saved "+(todo.length-fails)+" of "+todo.length+" to the site."+(fails?" Press the button again to retry the ones that failed.":"")+" Originals are recorded for Undo; the backup button downloads a copy.");
+    log("Saved "+(todo.length-fails)+" of "+todo.length+".");
+  }catch(e){msg("#saveMsg","err",esc(e.message||e))}
+  draw();
+};
+$("#backup").onclick=function(){
+  var out={collection:$("#col").value.trim(),drainer:$("#drainer").value.trim(),savedAt:new Date().toISOString(),items:ITEMS.map(function(it){return {mint:it.mint,name:it.name,originalUri:(ORIG[it.mint]&&ORIG[it.mint].uri)||origUri(it),currentUri:it.uri}})};
+  var a=document.createElement("a");a.href=URL.createObjectURL(new Blob([JSON.stringify(out,null,2)],{type:"application/json"}));a.download="tensei-stolen-originals.json";a.click();
+};
+
+/* ---------- step 4: chain ---------- */
+async function waitPropagation(){
+  /* the site's storage takes up to a minute to reach every region; wait so wallets never see a missing file */
+  var left=Math.ceil((LAST_UPLOAD+65000-Date.now())/1000);
+  while(left>0){msg("#chainMsg","warn","Letting the new files reach every region before the chain update… "+left+"s");await sleep(1000);left--}
+}
+async function verifyFiles(list){
+  for(var i=0;i<list.length;i++){var it=list[i];
+    var a=await fetch(ours(it.mint),{cache:"no-store"}),b=await fetch(oursImg(it.mint),{method:"HEAD",cache:"no-store"});
+    if(!a.ok||!b.ok)throw new Error(it.name+": the STOLEN files are not reachable yet ("+a.status+"/"+b.status+"). Nothing was changed on chain.");
+    var j=await a.json();if(j.image!==oursImg(it.mint))throw new Error(it.name+": stored metadata looks wrong. Nothing was changed on chain.");
+  }
+}
+async function recheck(){
+  if(!ITEMS.length)return;
+  var mints=ITEMS.map(function(it){return it.mint});
+  for(var i=0;i<mints.length;i+=100){
+    var r=await rpc("getMultipleAccounts",[mints.slice(i,i+100),{encoding:"base64",commitment:"confirmed"}]);
+    (r.value||[]).forEach(function(acc,k){var it=ITEMS[i+k];if(!acc)return;var p=parseAsset(acc.data[0]);it.uri=p.uri;it.owner=p.owner;
+      it.state=p.uri===ours(it.mint)?"on":(ORIG[it.mint]&&p.uri===ORIG[it.mint].uri&&ORIG[it.mint].undone?"undone":(it.state==="on"?"":it.state))});
+  }
+  draw();
+}
+$("#recheck").onclick=function(){recheck().then(function(){log("Re-checked on chain.")}).catch(function(e){log("Re-check failed: "+(e.message||e))})};
+async function runUpdates(updates,label){
+  var res=await T.sendUpdates(rpcUrl(),$("#col").value.trim(),updates,{onProgress:function(r){msg("#chainMsg","warn",label+": "+r.ok.length+" of "+updates.length+" confirmed…")}});
+  res.fail.forEach(function(f){log("Not updated "+f.asset+": "+f.error)});
+  return res;
+}
+var busy=false;
+async function mark(mints){
+  if(busy)return;busy=true;setChainButtons(true);
+  try{
+    var list=ITEMS.filter(function(it){return mints.indexOf(it.mint)>=0&&it.saved&&it.state!=="on"});
+    if(!list.length)throw new Error("Nothing to update (save them to the site first).");
+    await waitPropagation();
+    msg("#chainMsg","warn","Checking the STOLEN files are live…");await verifyFiles(list);
+    msg("#chainMsg","warn","Approve "+Math.ceil(list.length/6)+" transaction"+(list.length>6?"s":"")+" in Phantom ("+list.length+" NFT"+(list.length>1?"s":"")+").");
+    var res=await runUpdates(list.map(function(it){return {asset:it.mint,uri:ours(it.mint)}}),"Marking");
+    if(res.ok.length)await api("/api/stolen/state",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({mints:res.ok,marked:true})}).catch(function(){});
+    await recheck();
+    var first=ITEMS.find(function(it){return res.ok.indexOf(it.mint)>=0});
+    msg("#chainMsg",res.fail.length?"err":"ok","Marked "+res.ok.length+" of "+list.length+" on chain."+(res.fail.length?" "+res.fail.length+" did not go through (see log); press the button again to retry them.":"")+
+      (first&&list.length===1?' Check it: <a href="https://core.metaplex.com/explorer/'+first.mint+'" target="_blank" rel="noopener">explorer</a> · <a href="'+ours(first.mint)+'" target="_blank" rel="noopener">metadata</a> · <a href="'+oursImg(first.mint)+'" target="_blank" rel="noopener">image</a>. Wallets and marketplaces can take a while to refresh.':""));
+  }catch(e){msg("#chainMsg","err",esc(e.message||e))}
+  busy=false;setChainButtons(false);
+}
+async function undo(mints){
+  if(busy)return;
+  var list=ITEMS.filter(function(it){return mints.indexOf(it.mint)>=0&&it.state==="on"&&ORIG[it.mint]});
+  if(!list.length){msg("#chainMsg","err","Nothing to undo (or sign in first so the saved originals are loaded).");return}
+  if(!confirm("Put back the original metadata link for "+list.length+" NFT"+(list.length>1?"s":"")+"? This is an on-chain update you approve in Phantom."))return;
+  busy=true;setChainButtons(true);
+  try{
+    msg("#chainMsg","warn","Approve the undo in Phantom.");
+    var res=await runUpdates(list.map(function(it){return {asset:it.mint,uri:ORIG[it.mint].uri}}),"Restoring");
+    if(res.ok.length){await api("/api/stolen/state",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({mints:res.ok,marked:false})}).catch(function(){});res.ok.forEach(function(m){if(ORIG[m])ORIG[m].undone=Date.now()})}
+    await recheck();
+    msg("#chainMsg",res.fail.length?"err":"ok","Restored "+res.ok.length+" of "+list.length+"."+(res.fail.length?" See the log for the rest.":""));
+  }catch(e){msg("#chainMsg","err",esc(e.message||e))}
+  busy=false;setChainButtons(false);
+}
+function setChainButtons(dis){["#test","#rest","#undoAll","#recheck"].forEach(function(s){$(s).disabled=dis});if(!dis)refreshButtons()}
+$("#test").onclick=function(){var it=ITEMS.find(function(x){return x.saved&&x.state!=="on"});if(it)mark([it.mint])};
+$("#rest").onclick=function(){var l=ITEMS.filter(function(x){return x.saved&&x.state!=="on"}).map(function(x){return x.mint});if(l.length&&confirm("Mark "+l.length+" NFTs as STOLEN on chain?"))mark(l)};
+$("#undoAll").onclick=function(){undo(ITEMS.filter(function(x){return x.state==="on"}).map(function(x){return x.mint}))};
+</script>
+</body>
+</html>

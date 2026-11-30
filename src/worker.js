@@ -119,9 +119,133 @@ async function editorApi(req, env, url) {
   return null;
 }
 
+/* ---------- stolen marker: STOLEN art + metadata for drained NFTs, stored in KV with no expiry ----------
+   Writes need a session from a message signed by the collection's update authority (Ed25519, checked here).
+   Reads (/api/stolen/<mint>.png|.json) are public so wallets and marketplaces can show them. */
+const STOLEN_AUTH = "6BQTJ2TethEEb22Vd8EFZyzYsBTo2amNzDjdJgn9pgr1";
+const B58 = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
+function b58dec(s) {
+  let n = 0n;
+  for (const c of s) { const i = B58.indexOf(c); if (i < 0) throw new Error("bad base58"); n = n * 58n + BigInt(i) }
+  const out = []; while (n > 0n) { out.unshift(Number(n & 255n)); n >>= 8n }
+  for (const c of s) { if (c === "1") out.unshift(0); else break }
+  return new Uint8Array(out);
+}
+const MINT = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
+const SRC_HOSTS = /(^|\.)(irys\.xyz|arweave\.net|pinit\.io|ipfs\.io|nftstorage\.link|dweb\.link|cloudflare-ipfs\.com|shdw-drive\.genesysgo\.net)$/i;
+async function edVerify(pub, msg, sig) {
+  let k;
+  try { k = await crypto.subtle.importKey("raw", pub, { name: "Ed25519" }, false, ["verify"]); return await crypto.subtle.verify({ name: "Ed25519" }, k, sig, msg) }
+  catch (e) { k = await crypto.subtle.importKey("raw", pub, { name: "NODE-ED25519", namedCurve: "NODE-ED25519" }, false, ["verify"]); return await crypto.subtle.verify({ name: "NODE-ED25519" }, k, sig, msg) }
+}
+async function stolenApi(req, env, url) {
+  const p = url.pathname, KV = env.CLIPS, authority = env.STOLEN_AUTHORITY || STOLEN_AUTH;
+  if (!KV) return J({ error: "no storage" }, 503);
+  const nohead = { "x-robots-tag": "noindex" };
+
+  // public files
+  let m = p.match(/^\/api\/stolen\/([1-9A-HJ-NP-Za-km-z]{32,44})\.(png|json)$/);
+  if (m && (req.method === "GET" || req.method === "HEAD")) {
+    const v = await KV.get("stolen:" + (m[2] === "png" ? "img:" : "meta:") + m[1], { type: "arrayBuffer" });
+    if (!v) return new Response("not found", { status: 404, headers: { "cache-control": "no-store", ...nohead } });
+    return new Response(req.method === "HEAD" ? null : v, { headers: { "content-type": m[2] === "png" ? "image/png" : "application/json", "content-length": String(v.byteLength), "cache-control": "public, max-age=300", "access-control-allow-origin": "*", ...nohead } });
+  }
+
+  // image/metadata proxy for the page (canvas needs same-origin pixels); only known NFT storage hosts
+  if (p === "/api/stolen/src" && req.method === "GET") {
+    let t; try { t = new URL(url.searchParams.get("u") || "") } catch { return J({ error: "bad url" }, 400) }
+    if (t.protocol !== "https:" || !SRC_HOSTS.test(t.hostname)) return J({ error: "host not allowed: " + t.hostname }, 400);
+    const r = await fetch(t.toString(), { redirect: "follow", headers: { accept: "*/*" } });
+    if (!r.ok) return J({ error: "source returned " + r.status }, 502);
+    const n = Number(r.headers.get("content-length") || 0);
+    if (n > 60 * 1024 * 1024) return J({ error: "file too big" }, 413);
+    return new Response(r.body, { headers: { "content-type": r.headers.get("content-type") || "application/octet-stream", "cache-control": "private, max-age=600" } });
+  }
+
+  // POST /api/stolen/login {pubkey, message, signature(base64)}  -> {token}
+  if (p === "/api/stolen/login" && req.method === "POST") {
+    let b; try { b = await req.json() } catch { return J({ error: "bad json" }, 400) }
+    if (b.pubkey !== authority) return J({ error: "This wallet is not the collection's update authority." }, 403);
+    const msg = String(b.message || "");
+    const mm = msg.match(/^TenseiEXE stolen marker sign-in\nWallet: ([1-9A-HJ-NP-Za-km-z]{32,44})\nTime: (\d{13})\nNonce: ([a-f0-9]{32})$/);
+    if (!mm || mm[1] !== authority) return J({ error: "bad sign-in message" }, 400);
+    if (Math.abs(Date.now() - Number(mm[2])) > 5 * 60000) return J({ error: "Sign-in message expired, try again." }, 400);
+    if (await KV.get("stolen:nonce:" + mm[3])) return J({ error: "Sign-in message already used." }, 400);
+    let sig; try { sig = Uint8Array.from(atob(String(b.signature || "")), c => c.charCodeAt(0)) } catch { return J({ error: "bad signature" }, 400) }
+    if (sig.length !== 64) return J({ error: "bad signature" }, 400);
+    const ok = await edVerify(b58dec(authority), new TextEncoder().encode(msg), sig);
+    if (!ok) return J({ error: "Signature did not verify." }, 403);
+    await KV.put("stolen:nonce:" + mm[3], "1", { expirationTtl: 900 });
+    const token = [...crypto.getRandomValues(new Uint8Array(24))].map(x => x.toString(16).padStart(2, "0")).join("");
+    await KV.put("stolen:sess:" + token, authority, { expirationTtl: 3 * 3600 });
+    return J({ token, hours: 3 });
+  }
+
+  // everything below needs a session
+  const tok = (req.headers.get("authorization") || "").replace(/^Bearer /, "");
+  if (!/^[a-f0-9]{48}$/.test(tok) || (await KV.get("stolen:sess:" + tok)) !== authority) return J({ error: "Not signed in (or the 3-hour session ended). Sign in again." }, 401);
+
+  // GET /api/stolen/list -> saved originals {mint: {name, uri, at, undone?}}
+  if (p === "/api/stolen/list" && req.method === "GET") {
+    const items = {}; let cursor;
+    do {
+      const r = await KV.list({ prefix: "stolen:orig:", cursor });
+      for (const k of r.keys) items[k.name.slice(12)] = k.metadata || null;
+      cursor = r.list_complete ? null : r.cursor;
+    } while (cursor);
+    for (const mint of Object.keys(items)) if (!items[mint]) items[mint] = await KV.get("stolen:orig:" + mint, { type: "json" });
+    return J({ items });
+  }
+
+  // PUT /api/stolen/img/<mint>  body = PNG
+  m = p.match(/^\/api\/stolen\/img\/([1-9A-HJ-NP-Za-km-z]{32,44})$/);
+  if (m && req.method === "PUT") {
+    const buf = await req.arrayBuffer();
+    const sig = new Uint8Array(buf.slice(0, 8));
+    if (buf.byteLength < 100 || buf.byteLength > 20 * 1024 * 1024 || sig[0] !== 0x89 || sig[1] !== 0x50) return J({ error: "not a PNG (or over 20 MB)" }, 400);
+    await KV.put("stolen:img:" + m[1], buf);
+    return J({ ok: true, url: url.origin + "/api/stolen/" + m[1] + ".png", bytes: buf.byteLength });
+  }
+
+  // PUT /api/stolen/meta/<mint>  body = {metadata, orig:{name, uri}}  (original is kept from the first save, never overwritten)
+  m = p.match(/^\/api\/stolen\/meta\/([1-9A-HJ-NP-Za-km-z]{32,44})$/);
+  if (m && req.method === "PUT") {
+    let b; try { b = await req.json() } catch { return J({ error: "bad json" }, 400) }
+    if (!b || typeof b.metadata !== "object" || !b.orig || !b.orig.uri) return J({ error: "missing metadata or original" }, 400);
+    const ours = url.origin + "/api/stolen/" + m[1] + ".json";
+    let orig = await KV.get("stolen:orig:" + m[1], { type: "json" });
+    if (!orig) {
+      if (String(b.orig.uri).includes("/api/stolen/")) return J({ error: "The original link already points at a STOLEN file; refusing to save it as the original." }, 400);
+      orig = { name: String(b.orig.name || "").slice(0, 64), uri: String(b.orig.uri).slice(0, 400), at: Date.now() };
+      await KV.put("stolen:orig:" + m[1], JSON.stringify(orig), { metadata: orig });
+    }
+    const body = JSON.stringify(b.metadata);
+    if (body.length > 200000) return J({ error: "metadata too big" }, 400);
+    await KV.put("stolen:meta:" + m[1], body);
+    return J({ ok: true, uri: ours, orig });
+  }
+
+  // POST /api/stolen/state {mint, marked}  records an undo (or re-mark) after the chain update lands
+  if (p === "/api/stolen/state" && req.method === "POST") {
+    let b; try { b = await req.json() } catch { return J({ error: "bad json" }, 400) }
+    for (const mint of [].concat(b.mints || []).slice(0, 200)) {
+      if (!MINT.test(mint)) continue;
+      const o = await KV.get("stolen:orig:" + mint, { type: "json" }); if (!o) continue;
+      if (b.marked) delete o.undone; else o.undone = Date.now();
+      await KV.put("stolen:orig:" + mint, JSON.stringify(o), { metadata: o });
+    }
+    return J({ ok: true });
+  }
+  return null;
+}
+
 export default {
   async fetch(req, env) {
     const url = new URL(req.url);
+    if (url.pathname.startsWith("/api/stolen/")) {
+      try { const r = await stolenApi(req, env, url); if (r) return r } catch (e) { return J({ error: "server error: " + String(e && e.message || e).slice(0, 200) }, 500) }
+      return J({ error: "not found" }, 404);
+    }
     if (url.pathname.startsWith("/api/clip") || url.pathname.startsWith("/api/ac/") || url.pathname === "/api/media") {
       try { const r = await editorApi(req, env, url); if (r) return r } catch (e) { return J({ error: "server error: " + String(e && e.message || e).slice(0, 200) }, 500) }
       return J({ error: "not found" }, 404);
