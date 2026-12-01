@@ -97,6 +97,15 @@ code{background:#ececf2;padding:1px 5px;word-break:break-all}
   <div id="chainMsg"></div>
 </section>
 
+<section class="card hide" id="s5">
+  <h2>5 · Re-issue the originals to your wallet</h2>
+  <p class="note">Mints a new NFT into the collection for each one marked stolen, with its original name and original metadata (art and traits), owned by <code id="uaShow2"></code>. The stolen copies get "(STOLEN)" added to their names so people can tell them apart. Test with 1 first.</p>
+  <button id="renameStolen">Add "(STOLEN)" to stolen names</button>
+  <button id="mintTest" class="red" disabled>Mint 1 (test)</button>
+  <button id="mintRest" class="red" disabled>Mint the rest</button>
+  <div id="mintMsg"></div>
+</section>
+
 <section class="card hide" id="sGrid">
   <h2>NFTs</h2>
   <div class="grid" id="grid"></div>
@@ -110,7 +119,7 @@ code{background:#ececf2;padding:1px 5px;word-break:break-all}
 var UA="6BQTJ2TethEEb22Vd8EFZyzYsBTo2amNzDjdJgn9pgr1",CORE="CoREENxT6tW1HoK8ypY1SxRMZTcVPm7R94rH4PZNhX7d";
 var $=function(s){return document.querySelector(s)},KEY="",WALLET="",TOKEN="",T=null;
 var ITEMS=[],ORIG={},LAST_UPLOAD=0;
-$("#uaShow").textContent=UA;
+$("#uaShow").textContent=UA;$("#uaShow2").textContent=UA;var REISSUE={};
 function esc(s){return String(s==null?"":s).replace(/[&<>"]/g,function(c){return{"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]})}
 function log(s){var l=$("#log");l.textContent+=new Date().toLocaleTimeString()+"  "+s+"\n";l.scrollTop=l.scrollHeight}
 function msg(sel,cls,html){$(sel).innerHTML=html?'<div class="'+cls+'">'+html+'</div>':""}
@@ -140,14 +149,19 @@ function parseAsset(b64){
   var tag=d[o];o+=1;var ua="";if(tag===1||tag===2){ua=b58enc(d.slice(o,o+32));o+=32}
   var dv=new DataView(d.buffer),td=new TextDecoder();
   var nl=dv.getUint32(o,true);o+=4;var name=td.decode(d.slice(o,o+nl));o+=nl;
-  var ul=dv.getUint32(o,true);o+=4;var uri=td.decode(d.slice(o,o+ul));
-  return {key:d[0],owner:owner,uaTag:tag,ua:ua,name:name,uri:uri};
+  var ul=dv.getUint32(o,true);o+=4;var uri=td.decode(d.slice(o,o+ul));o+=ul;
+  /* asset-level plugins (the new NFTs would not have them, so they are reported) */
+  var plugins=[];o+=d[o]===1?9:1;
+  if(o<d.length&&d[o]===3){try{var p=Number(dv.getBigUint64(o+1,true));p++;var n=dv.getUint32(p,true);p+=4;
+    var PT=["Royalties","FreezeDelegate","BurnDelegate","TransferDelegate","UpdateDelegate","PermanentFreezeDelegate","Attributes","PermanentTransferDelegate","PermanentBurnDelegate","Edition","MasterEdition","AddBlocker","ImmutableMetadata","VerifiedCreators","Autograph"];
+    for(var i=0;i<n;i++){var t=d[p++],at=d[p++];if(at===3)p+=32;p+=8;plugins.push(PT[t]||("plugin"+t))}}catch(e){plugins.push("unreadable")}}
+  return {key:d[0],owner:owner,uaTag:tag,ua:ua,name:name,uri:uri,plugins:plugins};
 }
 
 /* ---------- step 1: connect ---------- */
 function loadChain(){
   if(window.TenseiChain)return Promise.resolve(window.TenseiChain);
-  return new Promise(function(res,rej){var sc=document.createElement("script");sc.src="admin-chain.js?v=11";sc.onload=function(){res(window.TenseiChain)};sc.onerror=function(){rej(new Error("Could not load the wallet code"))};document.head.appendChild(sc)});
+  return new Promise(function(res,rej){var sc=document.createElement("script");sc.src="admin-chain.js?v=12";sc.onload=function(){res(window.TenseiChain)};sc.onerror=function(){rej(new Error("Could not load the wallet code"))};document.head.appendChild(sc)});
 }
 $("#connect").onclick=async function(){
   KEY=$("#key").value.trim();if(!KEY){msg("#who","err","Paste your Helius key first.");return}
@@ -171,7 +185,8 @@ function stats(){
 function card(it){
   var tag=it.error?'<span class="tag bad">problem</span>':it.state==="on"?'<span class="tag on">marked stolen</span>':it.state==="undone"?'<span class="tag undone">original restored</span>':it.saved?'<span class="tag up">saved, not on chain</span>':'<span class="tag">not marked</span>';
   var img=it.preview?'<img src="'+it.preview+'" alt="">':'<div class="spin">'+(it.error?"":"rendering…")+'</div>';
-  var canUndo=it.state==="on"&&ORIG[it.mint];
+  var canUndo=it.state==="on"&&ORIG[it.mint];var ri=REISSUE[it.mint];
+  if(ri&&ri.state==="ok")tag+=' <span class="tag undone">re-issued</span><br><a href="https://core.metaplex.com/explorer/'+ri.new+'" target="_blank" rel="noopener" style="font-size:.7rem">new: '+ri.new.slice(0,6)+'…'+ri.new.slice(-4)+'</a>';
   return '<div class="nft" data-m="'+it.mint+'"><div class="im" data-z="'+it.mint+'">'+img+'</div><div class="t"><b title="'+esc(it.name)+'">'+esc(it.name)+'</b><code style="font-size:.66rem">'+it.mint.slice(0,6)+"…"+it.mint.slice(-4)+'</code><br>'+tag+(it.error?'<div class="note">'+esc(it.error)+'</div>':"")+'</div>'+
     '<div class="a">'+(canUndo?'<button data-undo="'+it.mint+'">Undo</button>':"")+(it.state!=="on"&&it.saved?'<button class="red" data-mark="'+it.mint+'">Update</button>':"")+'<button data-open="'+it.mint+'" title="Open in explorer">↗</button></div></div>';
 }
@@ -189,6 +204,13 @@ function refreshButtons(c){
   $("#rest").textContent="Update the rest ("+todo.length+")";
   $("#undoAll").disabled=!ITEMS.some(function(it){return it.state==="on"&&ORIG[it.mint]});
   if(c.saved||c.on)$("#s4").classList.remove("hide");
+  if(c.on&&TOKEN)$("#s5").classList.remove("hide");
+  var toMint=mintCandidates();
+  $("#mintTest").disabled=!toMint.length;
+  var minted=Object.keys(REISSUE).filter(function(k){return REISSUE[k]&&REISSUE[k].state==="ok"}).length;
+  $("#mintRest").disabled=!(minted>=1&&toMint.length);$("#mintRest").textContent="Mint the rest ("+toMint.length+")";
+  var toRen=ITEMS.filter(function(it){return it.state==="on"&&!/\(STOLEN\)$/.test(it.name)}).length;
+  $("#renameStolen").disabled=!toRen;$("#renameStolen").textContent=toRen?'Add "(STOLEN)" to '+toRen+" stolen names":"Stolen names done";
 }
 $("#grid").onclick=function(e){
   var t=e.target.closest("[data-z],[data-undo],[data-mark],[data-open]");if(!t)return;
@@ -208,7 +230,7 @@ $("#find").onclick=async function(){
   try{
     var colBytes=b58dec(col),f=new Uint8Array(33);f[0]=2;f.set(colBytes,1);
     var res=await rpc("getProgramAccounts",[CORE,{encoding:"base64",filters:[{memcmp:{offset:0,bytes:b58enc([1])}},{memcmp:{offset:1,bytes:drainer}},{memcmp:{offset:33,bytes:b58enc(f)}}]}]);
-    var list=(res||[]).map(function(a){var p=parseAsset(a.account.data[0]);return {mint:a.pubkey,name:p.name,uri:p.uri,owner:p.owner}});
+    var list=(res||[]).map(function(a){var p=parseAsset(a.account.data[0]);return {mint:a.pubkey,name:p.name,uri:p.uri,owner:p.owner,plugins:p.plugins}});
     list.sort(function(a,b){return a.name.localeCompare(b.name,undefined,{numeric:true})});
     var prev={};ITEMS.forEach(function(it){prev[it.mint]=it});
     ITEMS=list.map(function(x){var o=prev[x.mint]||{};return Object.assign({},o,x,{state:x.uri===ours(x.mint)?"on":(ORIG[x.mint]&&ORIG[x.mint].undone?"undone":"")})});
@@ -302,6 +324,7 @@ async function signIn(){
 }
 async function loadOrig(){
   var j=await api("/api/stolen/list");ORIG=j.items||{};
+  try{REISSUE=(await api("/api/stolen/reissues")).items||{}}catch(e){log("Could not load re-issue records: "+(e.message||e))}
   ITEMS.forEach(function(it){if(it.state!=="on")it.state=ORIG[it.mint]&&ORIG[it.mint].undone?"undone":"";if(ORIG[it.mint]&&it.error&&/original link is not known/.test(it.error)){it.error=""}});
   log("Saved originals on the site: "+Object.keys(ORIG).length+".");
   var miss=ITEMS.filter(function(it){return !it.blob&&!it.error});
@@ -401,7 +424,7 @@ async function recheck(){
   var mints=ITEMS.map(function(it){return it.mint});
   for(var i=0;i<mints.length;i+=100){
     var r=await rpc("getMultipleAccounts",[mints.slice(i,i+100),{encoding:"base64",commitment:"confirmed"}]);
-    (r.value||[]).forEach(function(acc,k){var it=ITEMS[i+k];if(!acc)return;var p=parseAsset(acc.data[0]);it.uri=p.uri;it.owner=p.owner;
+    (r.value||[]).forEach(function(acc,k){var it=ITEMS[i+k];if(!acc)return;var p=parseAsset(acc.data[0]);it.uri=p.uri;it.owner=p.owner;it.name=p.name;it.plugins=p.plugins;
       it.state=p.uri===ours(it.mint)?"on":(ORIG[it.mint]&&p.uri===ORIG[it.mint].uri&&ORIG[it.mint].undone?"undone":(it.state==="on"?"":it.state))});
   }
   draw();
@@ -438,14 +461,66 @@ async function undo(mints){
   busy=true;setChainButtons(true);
   try{
     msg("#chainMsg","warn","Approve the undo in Phantom.");
-    var res=await runUpdates(list.map(function(it){return {asset:it.mint,uri:ORIG[it.mint].uri}}),"Restoring");
+    var res=await runUpdates(list.map(function(it){var u={asset:it.mint,uri:ORIG[it.mint].uri};if(ORIG[it.mint].name&&it.name!==ORIG[it.mint].name)u.name=ORIG[it.mint].name;return u}),"Restoring");
     if(res.ok.length){await api("/api/stolen/state",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({mints:res.ok,marked:false})}).catch(function(){});res.ok.forEach(function(m){if(ORIG[m])ORIG[m].undone=Date.now()})}
     await recheck();
     msg("#chainMsg",res.fail.length?"err":"ok","Restored "+res.ok.length+" of "+list.length+"."+(res.fail.length?" See the log for the rest.":""));
   }catch(e){msg("#chainMsg","err",esc(e.message||e))}
   busy=false;setChainButtons(false);
 }
-function setChainButtons(dis){["#test","#rest","#undoAll","#recheck"].forEach(function(s){$(s).disabled=dis});if(!dis)refreshButtons()}
+function setChainButtons(dis){["#test","#rest","#undoAll","#recheck","#renameStolen","#mintTest","#mintRest"].forEach(function(s){$(s).disabled=dis});if(!dis)refreshButtons()}
+/* ---------- step 5: rename stolen copies, re-issue originals ---------- */
+function mintCandidates(){return ITEMS.filter(function(it){return it.state==="on"&&ORIG[it.mint]&&!(REISSUE[it.mint]&&REISSUE[it.mint].state==="ok")})}
+$("#renameStolen").onclick=async function(){
+  if(busy)return;var list=ITEMS.filter(function(it){return it.state==="on"&&!/\(STOLEN\)$/.test(it.name)});if(!list.length)return;
+  if(!confirm('Rename '+list.length+' stolen copies to "<name> (STOLEN)"? One Phantom approval.'))return;
+  busy=true;setChainButtons(true);
+  try{
+    msg("#mintMsg","warn","Updating the names in the stored STOLEN metadata…");
+    for(var i=0;i<list.length;i++){var it=list[i];
+      var m=await (await fetch(ours(it.mint),{cache:"no-store"})).json();m.name=(ORIG[it.mint]&&ORIG[it.mint].name||it.name)+" (STOLEN)";
+      await api("/api/stolen/meta/"+it.mint,{method:"PUT",headers:{"content-type":"application/json"},body:JSON.stringify({metadata:m,orig:{name:ORIG[it.mint]?ORIG[it.mint].name:it.name,uri:ORIG[it.mint]?ORIG[it.mint].uri:origUri(it)}})});}
+    msg("#mintMsg","warn","Approve the rename in Phantom ("+Math.ceil(list.length/6)+" transactions).");
+    var res=await runUpdates(list.map(function(it){return {asset:it.mint,name:it.name+" (STOLEN)"}}),"Renaming");
+    await recheck();
+    msg("#mintMsg",res.fail.length?"err":"ok","Renamed "+res.ok.length+" of "+list.length+"."+(res.fail.length?" See the log; press again to retry.":""));
+  }catch(e){msg("#mintMsg","err",esc(e.message||e))}
+  busy=false;setChainButtons(false);
+};
+async function mintRun(list){
+  if(busy)return;busy=true;setChainButtons(true);
+  try{
+    var withPlugins=list.filter(function(it){return it.plugins&&it.plugins.length});
+    if(withPlugins.length)throw new Error("These stolen NFTs carry their own plugins ("+withPlugins.map(function(it){return it.name+": "+it.plugins.join(", ")}).join("; ")+"). The new mints would not copy them, so minting is stopped. Ask Claude to add plugin copying.");
+    /* never mint twice: if an earlier attempt's address exists on chain, record it and skip */
+    var tried=[];list.forEach(function(it){var r=REISSUE[it.mint];if(r&&r.tried)r.tried.forEach(function(a){tried.push({old:it.mint,addr:a})})});
+    for(var i=0;i<tried.length;i+=100){
+      var r=await rpc("getMultipleAccounts",[tried.slice(i,i+100).map(function(t){return t.addr}),{encoding:"base64",commitment:"confirmed"}]);
+      (r.value||[]).forEach(function(acc,k){if(acc){var t=tried[i+k];REISSUE[t.old]=Object.assign({},REISSUE[t.old],{new:t.addr,state:"ok"});
+        api("/api/stolen/reissue",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({items:[{old:t.old,new:t.addr,state:"ok"}]})}).catch(function(){});log(t.old+" was already re-issued as "+t.addr+", skipped.")}});
+    }
+    list=list.filter(function(it){return !(REISSUE[it.mint]&&REISSUE[it.mint].state==="ok")});
+    if(!list.length){msg("#mintMsg","ok","Nothing left to mint.");return}
+    var enc=new TextEncoder(),rent=0;
+    for(var j=0;j<list.length;j++){var o=ORIG[list[j].mint];rent+=await T.rentFor(rpcUrl(),1+32+33+4+enc.encode(o.name).length+4+enc.encode(o.uri).length+1)}
+    var fee=Math.ceil(list.length/4)*(5000*5+60000);
+    if(!confirm("Mint "+list.length+" new NFT"+(list.length>1?"s":"")+" into the collection, owned by "+UA+"?\n\nCost: about "+((rent+fee)/1e9).toFixed(4)+" SOL (storage rent "+(rent/1e9).toFixed(4)+" + fees), paid from that wallet.\n\nNames and metadata: the originals, e.g. \""+ORIG[list[0].mint].name+"\"."))return;
+    msg("#mintMsg","warn","Approve the mint in Phantom.");
+    var res=await T.mintAssets(rpcUrl(),$("#col").value.trim(),UA,list.map(function(it){return {key:it.mint,name:ORIG[it.mint].name,uri:ORIG[it.mint].uri}}),{
+      onPlanned:async function(pl){var j2=await api("/api/stolen/reissue",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({items:pl.map(function(x){return {old:x.key,new:x.asset,state:"planned"}})})});Object.assign(REISSUE,j2.items||{})},
+      onProgress:function(r){msg("#mintMsg","warn","Minting: "+r.ok.length+" of "+list.length+" confirmed…")}});
+    var recs=res.ok.map(function(x){return {old:x.key,new:x.asset,state:"ok"}}).concat(res.fail.map(function(x){return {old:x.key,new:x.asset,state:"fail"}}));
+    if(recs.length){var j3=await api("/api/stolen/reissue",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({items:recs})});Object.assign(REISSUE,j3.items||{})}
+    res.fail.forEach(function(f){log("Not minted for "+f.key+": "+f.error)});
+    if(res.perTx)log("Mints per transaction: "+res.perTx.join(","));
+    var first=res.ok[0];
+    msg("#mintMsg",res.fail.length?"err":"ok","Minted "+res.ok.length+" of "+list.length+"."+(res.fail.length?" "+res.fail.length+" did not go through (see log); press again to retry them.":"")+
+      (first&&list.length===1?' Check it: <a href="https://core.metaplex.com/explorer/'+first.asset+'" target="_blank" rel="noopener">explorer</a>. It should show up in Phantom shortly.':""));
+  }catch(e){msg("#mintMsg","err",esc(e.message||e))}
+  finally{busy=false;setChainButtons(false);draw()}
+}
+$("#mintTest").onclick=function(){var l=mintCandidates();if(l.length)mintRun([l[0]])};
+$("#mintRest").onclick=function(){var l=mintCandidates();if(l.length)mintRun(l)};
 $("#test").onclick=function(){var it=ITEMS.find(function(x){return x.saved&&x.state!=="on"});if(it)mark([it.mint])};
 $("#rest").onclick=function(){var l=ITEMS.filter(function(x){return x.saved&&x.state!=="on"}).map(function(x){return x.mint});if(l.length&&confirm("Mark "+l.length+" NFTs as STOLEN on chain?"))mark(l)};
 $("#undoAll").onclick=function(){undo(ITEMS.filter(function(x){return x.state==="on"}).map(function(x){return x.mint}))};

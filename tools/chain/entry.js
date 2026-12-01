@@ -1,7 +1,7 @@
 import {createUmi} from '@metaplex-foundation/umi-bundle-defaults';
-import {mplCore, updateV1, updateCollectionV1} from '@metaplex-foundation/mpl-core';
+import {mplCore, updateV1, updateCollectionV1, createV1} from '@metaplex-foundation/mpl-core';
 import {base58} from '@metaplex-foundation/umi/serializers';
-import {createNoopSigner, publicKey, generateSigner, signerIdentity, transactionBuilder, createGenericFile, lamports} from '@metaplex-foundation/umi';
+import {createNoopSigner, publicKey, generateSigner, signerIdentity, transactionBuilder, createGenericFile, lamports, signAllTransactions} from '@metaplex-foundation/umi';
 import {walletAdapterIdentity} from '@metaplex-foundation/umi-signer-wallet-adapters';
 import {irysUploader} from '@metaplex-foundation/umi-uploader-irys';
 import {toWeb3JsTransaction} from '@metaplex-foundation/umi-web3js-adapters';
@@ -58,68 +58,113 @@ T.uploadMany=async function(umi,objs){
 /* Sends Core "update uri" instructions: 6 per transaction, one wallet approval per batch of transactions. */
 var PUBLIC_RPC="https://api.mainnet-beta.solana.com";
 function broadcast(raw){return fetch(PUBLIC_RPC,{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({jsonrpc:"2.0",id:1,method:"sendTransaction",params:[raw,{encoding:"base64",skipPreflight:true,maxRetries:0}]})}).catch(function(){})}
+/* sign once in the wallet (plus any local keys), send, then confirm everything with batched status checks */
+async function land(umi,rpc,signed,bh,tick){
+  var items=signed.map(function(tx){return {raw:btoa(String.fromCharCode.apply(null,umi.transactions.serialize(tx))),sig:base58.deserialize(tx.signatures[0])[0],state:"sent",err:""}});
+  for(var k=0;k<items.length;k++){
+    var it=items[k];
+    try{var sr=await rawRpc(rpc,"sendTransaction",[it.raw,{encoding:"base64",preflightCommitment:"confirmed",maxRetries:5}]);
+      if(sr.error&&!/already been processed/i.test(sr.error.message||"")){it.state="fail";it.err=sr.error.message||JSON.stringify(sr.error)}
+      else broadcast(it.raw)}
+    catch(e){it.err=String(e.message||e)}
+    await new Promise(function(x){setTimeout(x,150)});
+  }
+  for(var round=0;round<60;round++){
+    var open=items.filter(function(it){return it.state==="sent"});if(!open.length)break;
+    await new Promise(function(x){setTimeout(x,2500)});
+    try{
+      var st=await rawRpc(rpc,"getSignatureStatuses",[open.map(function(it){return it.sig}),{searchTransactionHistory:round>20}]);
+      var vals=(st.result&&st.result.value)||[];
+      open.forEach(function(it,j){var v=vals[j];if(!v)return;
+        if(v.err){it.state="fail";it.err=JSON.stringify(v.err)}
+        else if(v.confirmationStatus==="confirmed"||v.confirmationStatus==="finalized")it.state="ok"});
+      var still=items.filter(function(it){return it.state==="sent"});
+      if(still.length){
+        var h=await rawRpc(rpc,"getBlockHeight",[{commitment:"confirmed"}]);
+        if((h.result||0)>Number(bh.lastValidBlockHeight)+10){still.forEach(function(it){it.state="fail";it.err=(it.err?it.err+"; then ":"")+"expired before landing (nothing changed), sig "+it.sig});}
+        else{for(var q=0;q<still.length;q++){broadcast(still[q].raw);if(round%2===1)await rawRpc(rpc,"sendTransaction",[still[q].raw,{encoding:"base64",skipPreflight:true,maxRetries:0}]).catch(function(){});await new Promise(function(x){setTimeout(x,150)})}}
+      }
+    }catch(e){}
+    tick(items);
+  }
+  /* for anything that did not land, ask the chain why */
+  for(var d=0;d<items.length;d++){var it2=items[d];if(it2.state==="ok")continue;
+    try{var bytes=Uint8Array.from(atob(it2.raw),function(ch){return ch.charCodeAt(0)});
+      var sim=await rawRpc(rpc,"simulateTransaction",[it2.raw,{encoding:"base64",sigVerify:true,replaceRecentBlockhash:false}]);
+      var sv=sim.result&&sim.result.value,last=sv&&sv.logs&&sv.logs.length?sv.logs[sv.logs.length-1]:"";
+      it2.err+=" [diag size "+bytes.length+" sim "+(sim.error?sim.error.message:JSON.stringify(sv&&sv.err))+" "+String(last).slice(0,120)+"]";
+    }catch(e){it2.err+=" [diag failed "+String(e.message||e).slice(0,80)+"]"}
+  }
+  return items;
+}
+async function blockhash(rpc){
+  var lb=await rawRpc(rpc,"getLatestBlockhash",[{commitment:"confirmed"}]);
+  if(!lb.result)throw new Error("Could not get a recent blockhash");
+  return {blockhash:lb.result.value.blockhash,lastValidBlockHeight:lb.result.value.lastValidBlockHeight};
+}
+/* Core updates (uri and/or name): 6 per transaction, one wallet approval per batch of transactions. */
 T.sendUpdates=async function(rpc,collection,updates,opt){
   opt=opt||{};var per=opt.perTx||6,batch=opt.txPerApproval||20,prio=opt.priority||300000,log=opt.onProgress||function(){};
   var umi=createUmi(rpc).use(mplCore()).use(walletAdapterIdentity(T.provider));
   var groups=[];for(var i=0;i<updates.length;i+=per)groups.push(updates.slice(i,i+per));
   var res={ok:[],fail:[]};
   for(var s=0;s<groups.length;s+=batch){
-    var part=groups.slice(s,s+batch);
-    var lb=await rawRpc(rpc,"getLatestBlockhash",[{commitment:"confirmed"}]);
-    if(!lb.result)throw new Error("Could not get a recent blockhash");
-    var bh={blockhash:lb.result.value.blockhash,lastValidBlockHeight:lb.result.value.lastValidBlockHeight};
+    var part=groups.slice(s,s+batch),bh=await blockhash(rpc);
     var txs=part.map(function(g){
       var b=transactionBuilder().add(setComputeUnitLimit(umi,{units:120000})).add(setComputeUnitPrice(umi,{microLamports:prio}));
-      g.forEach(function(u){b=b.add(updateV1(umi,{asset:publicKey(u.asset),collection:publicKey(collection),newUri:u.uri}))});
+      g.forEach(function(u){var a={asset:publicKey(u.asset),collection:publicKey(collection)};if(u.uri!=null)a.newUri=u.uri;if(u.name!=null)a.newName=u.name;b=b.add(updateV1(umi,a))});
       return b.setBlockhash(bh).build(umi);
     });
     var signed;
     try{signed=await umi.identity.signAllTransactions(txs)}catch(e){part.forEach(function(g){g.forEach(function(u){res.fail.push({asset:u.asset,error:"not approved in wallet"})})});log(res);return res}
-    /* send every transaction once (spaced out for the free RPC plan), then check all of them with one status call per round */
-    var items=signed.map(function(tx,k){return {g:part[k],raw:btoa(String.fromCharCode.apply(null,umi.transactions.serialize(tx))),sig:base58.deserialize(tx.signatures[0])[0],state:"sent",err:""}});
-    for(var k=0;k<items.length;k++){
-      var it=items[k];
-      try{var sr=await rawRpc(rpc,"sendTransaction",[it.raw,{encoding:"base64",preflightCommitment:"confirmed",maxRetries:5}]);
-        if(sr.error&&!/already been processed/i.test(sr.error.message||"")){it.state="fail";it.err=sr.error.message||JSON.stringify(sr.error)}
-        else broadcast(it.raw)}
-      catch(e){it.err=String(e.message||e)}
-      await new Promise(function(x){setTimeout(x,150)});
-    }
-    for(var round=0;round<60;round++){
-      var open=items.filter(function(it){return it.state==="sent"});if(!open.length)break;
-      await new Promise(function(x){setTimeout(x,2500)});
-      try{
-        var st=await rawRpc(rpc,"getSignatureStatuses",[open.map(function(it){return it.sig}),{searchTransactionHistory:round>20}]);
-        var vals=(st.result&&st.result.value)||[];
-        open.forEach(function(it,j){var v=vals[j];if(!v)return;
-          if(v.err){it.state="fail";it.err=JSON.stringify(v.err)}
-          else if(v.confirmationStatus==="confirmed"||v.confirmationStatus==="finalized")it.state="ok"});
-        var still=items.filter(function(it){return it.state==="sent"});
-        if(still.length){
-          var h=await rawRpc(rpc,"getBlockHeight",[{commitment:"confirmed"}]);
-          if((h.result||0)>Number(bh.lastValidBlockHeight)+10){still.forEach(function(it){it.state="fail";it.err=(it.err?it.err+"; then ":"")+"expired before landing (nothing changed), sig "+it.sig});}
-          else{for(var q=0;q<still.length;q++){broadcast(still[q].raw);if(round%2===1)await rawRpc(rpc,"sendTransaction",[still[q].raw,{encoding:"base64",skipPreflight:true,maxRetries:0}]).catch(function(){});await new Promise(function(x){setTimeout(x,150)})}}
-        }
-      }catch(e){}
-      log({ok:res.ok.concat([].concat.apply([],items.filter(function(it){return it.state==="ok"}).map(function(it){return it.g.map(function(u){return u.asset})}))),fail:res.fail});
-    }
-    /* for anything that did not land, ask the chain why (size, programs, simulation result) */
-    for(var d=0;d<items.length;d++){var it2=items[d];if(it2.state==="ok")continue;
-      try{var bytes=Uint8Array.from(atob(it2.raw),function(ch){return ch.charCodeAt(0)});
-        var msg=signed[d].message,progs=msg.instructions.map(function(ix){return String(msg.accounts[ix.programIndex]).slice(0,6)}).join(",");
-        var sim=await rawRpc(rpc,"simulateTransaction",[it2.raw,{encoding:"base64",sigVerify:true,replaceRecentBlockhash:false}]);
-        var sv=sim.result&&sim.result.value,last=sv&&sv.logs&&sv.logs.length?sv.logs[sv.logs.length-1]:"";
-        it2.err+=" [diag size "+bytes.length+" ix "+progs+" sim "+(sim.error?sim.error.message:JSON.stringify(sv&&sv.err))+" "+String(last).slice(0,120)+"]";
-      }catch(e){it2.err+=" [diag failed "+String(e.message||e).slice(0,80)+"]"}
-    }
-    items.forEach(function(it){
-      if(it.state==="ok")it.g.forEach(function(u){res.ok.push(u.asset)});
-      else it.g.forEach(function(u){res.fail.push({asset:u.asset,error:it.err||("not confirmed yet, sig "+it.sig)})});
+    var items=await land(umi,rpc,signed,bh,function(its){log({ok:res.ok.concat([].concat.apply([],its.map(function(it,k){return it.state==="ok"?part[k].map(function(u){return u.asset}):[]}))),fail:res.fail})});
+    items.forEach(function(it,k){
+      if(it.state==="ok")part[k].forEach(function(u){res.ok.push(u.asset)});
+      else part[k].forEach(function(u){res.fail.push({asset:u.asset,error:it.err||("not confirmed yet, sig "+it.sig)})});
     });
     log(res);
   }
   return res;
 };
+/* Mint new Core assets into the collection, owned by `owner`. Each new asset address is a key made in this tab;
+   onPlanned(list of {key, asset}) runs before the wallet pop-up so the page can record the planned addresses.
+   As many mints per transaction as fit; all transactions approved in one wallet pop-up per batch. */
+T.mintAssets=async function(rpc,collection,owner,list,opt){
+  opt=opt||{};var batch=opt.txPerApproval||40,prio=opt.priority||300000,log=opt.onProgress||function(){},maxPer=opt.maxPerTx||8;
+  var umi=createUmi(rpc).use(mplCore()).use(walletAdapterIdentity(T.provider));
+  var res={ok:[],fail:[]};
+  var planned=list.map(function(x){return {key:x.key,name:x.name,uri:x.uri,signer:generateSigner(umi)}});
+  if(opt.onPlanned)await opt.onPlanned(planned.map(function(p){return {key:p.key,asset:String(p.signer.publicKey)}}));
+  var bh=await blockhash(rpc);
+  function base(n){return transactionBuilder().add(setComputeUnitLimit(umi,{units:20000+45000*(n||1)})).add(setComputeUnitPrice(umi,{microLamports:prio}))}
+  function mintIx(p){return createV1(umi,{asset:p.signer,collection:publicKey(collection),authority:umi.identity,payer:umi.identity,owner:publicKey(owner),name:p.name,uri:p.uri})}
+  /* pack greedily: add mints while the transaction still fits in 1232 bytes */
+  var groups=[],cur=[];
+  for(var i=0;i<planned.length;i++){
+    var tryG=cur.concat([planned[i]]),b=base(tryG.length);tryG.forEach(function(p){b=b.add(mintIx(p))});
+    var size=umi.transactions.serialize(b.setBlockhash(bh).build(umi)).length;
+    if(cur.length&&(size>1232||tryG.length>maxPer)){groups.push(cur);cur=[planned[i]]}else cur=tryG;
+  }
+  if(cur.length)groups.push(cur);
+  for(var s=0;s<groups.length;s+=batch){
+    var part=groups.slice(s,s+batch);if(s>0)bh=await blockhash(rpc);
+    var built=part.map(function(g){
+      var b=base(g.length);
+      g.forEach(function(p){b=b.add(mintIx(p))});
+      return {transaction:b.setBlockhash(bh).build(umi),signers:[umi.identity].concat(g.map(function(p){return p.signer}))};
+    });
+    var signed;
+    try{signed=await signAllTransactions(built)}catch(e){part.forEach(function(g){g.forEach(function(p){res.fail.push({key:p.key,asset:String(p.signer.publicKey),error:"not approved in wallet"})})});log(res);return res}
+    var items=await land(umi,rpc,signed,bh,function(its){log({ok:res.ok.concat([].concat.apply([],its.map(function(it,k){return it.state==="ok"?part[k].map(function(p){return {key:p.key,asset:String(p.signer.publicKey)}}):[]}))),fail:res.fail})});
+    items.forEach(function(it,k){
+      part[k].forEach(function(p){var r={key:p.key,asset:String(p.signer.publicKey)};if(it.state==="ok")res.ok.push(r);else{r.error=it.err||("not confirmed yet, sig "+it.sig);res.fail.push(r)}});
+    });
+    log(res);
+  }
+  res.perTx=groups.map(function(g){return g.length});
+  return res;
+};
+T.rentFor=async function(rpc,bytes){var r=await rawRpc(rpc,"getMinimumBalanceForRentExemption",[bytes]);return Number(r.result||0)};
 
 /* ---- move the collection's update authority (new wallet pays the fee, old wallet only co-signs) ---- */
 T.activeAddress=function(){return T.provider&&T.provider.publicKey?String(T.provider.publicKey):""};

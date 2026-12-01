@@ -225,6 +225,31 @@ async function stolenApi(req, env, url) {
     return J({ ok: true, uri: ours, orig });
   }
 
+  // re-issue records: stolen mint -> new mint. Every planned address is kept (tried) so a retry can check the chain first and never mint twice.
+  if (p === "/api/stolen/reissue" && req.method === "POST") {
+    let b; try { b = await req.json() } catch { return J({ error: "bad json" }, 400) }
+    const out = {};
+    for (const x of [].concat(b.items || []).slice(0, 200)) {
+      if (!MINT.test(x.old || "") || !MINT.test(x.new || "") || !/^(planned|ok|fail)$/.test(x.state || "")) continue;
+      const r = (await KV.get("stolen:reissue:" + x.old, { type: "json" })) || { tried: [] };
+      if (r.state === "ok" && r.new !== x.new && x.state !== "ok") { out[x.old] = r; continue } // never downgrade a confirmed re-issue
+      if (!r.tried.includes(x.new)) r.tried.push(x.new);
+      r.new = x.new; r.state = x.state; r.at = Date.now();
+      await KV.put("stolen:reissue:" + x.old, JSON.stringify(r), { metadata: { new: r.new, state: r.state } });
+      out[x.old] = r;
+    }
+    return J({ ok: true, items: out });
+  }
+  if (p === "/api/stolen/reissues" && req.method === "GET") {
+    const items = {}; let cursor;
+    do {
+      const r = await KV.list({ prefix: "stolen:reissue:", cursor });
+      for (const k of r.keys) items[k.name.slice(15)] = await KV.get(k.name, { type: "json" });
+      cursor = r.list_complete ? null : r.cursor;
+    } while (cursor);
+    return J({ items });
+  }
+
   // POST /api/stolen/state {mint, marked}  records an undo (or re-mark) after the chain update lands
   if (p === "/api/stolen/state" && req.method === "POST") {
     let b; try { b = await req.json() } catch { return J({ error: "bad json" }, 400) }
