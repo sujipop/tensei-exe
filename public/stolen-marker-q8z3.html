@@ -490,8 +490,13 @@ $("#renameStolen").onclick=async function(){
 async function mintRun(list){
   if(busy)return;busy=true;setChainButtons(true);
   try{
-    var withPlugins=list.filter(function(it){return it.plugins&&it.plugins.length});
-    if(withPlugins.length)throw new Error("These stolen NFTs carry their own plugins ("+withPlugins.map(function(it){return it.name+": "+it.plugins.join(", ")}).join("; ")+"). The new mints would not copy them, so minting is stopped. Ask Claude to add plugin copying.");
+    /* owner-level locks (freeze/transfer/burn delegates, e.g. from a marketplace listing or staking) belong to the current owner
+       and are not copied; only plugins that are part of the NFT itself stop the mint */
+    var OWNER_LEVEL=/^(FreezeDelegate|TransferDelegate|BurnDelegate)$/;
+    var listed=list.filter(function(it){return (it.plugins||[]).some(function(p){return OWNER_LEVEL.test(p)})});
+    if(listed.length)log(listed.length+" stolen copies have an owner-level lock (likely listed for sale by the drainer): "+listed.map(function(it){return it.name}).join(", ")+". Not copied to the new NFTs.");
+    var withPlugins=list.filter(function(it){return (it.plugins||[]).some(function(p){return !OWNER_LEVEL.test(p)})});
+    if(withPlugins.length)throw new Error("These stolen NFTs carry their own plugins ("+withPlugins.map(function(it){return it.name+": "+it.plugins.filter(function(p){return !OWNER_LEVEL.test(p)}).join(", ")}).join("; ")+"). The new mints would not copy them, so minting is stopped. Ask Claude to add plugin copying.");
     /* never mint twice: if an earlier attempt's address exists on chain, record it and skip */
     var tried=[];list.forEach(function(it){var r=REISSUE[it.mint];if(r&&r.tried)r.tried.forEach(function(a){tried.push({old:it.mint,addr:a})})});
     for(var i=0;i<tried.length;i+=100){
